@@ -27,21 +27,27 @@ export class InitializeDsnContextStage extends DsnToCircuitJsonConverterStage {
   step(): boolean {
     const { specctraDsn: spectraDsn } = this.ctx
 
-    // Extract resolution information
+    // Extract resolution/unit information
     const resolution = spectraDsn.resolution
-    if (resolution) {
-      this.ctx.dsnUnit = resolution.unit
-      this.ctx.dsnResolutionValue = resolution.value
-    } else {
-      // Default to micrometers if not specified
-      this.ctx.dsnUnit = "um"
-      this.ctx.dsnResolutionValue = 1
-    }
+    const rawUnit = (
+      resolution?.unit ||
+      (spectraDsn as { unit?: string }).unit ||
+      "um"
+    )
+      .trim()
+      .toLowerCase()
+    this.ctx.dsnUnit = rawUnit
+    this.ctx.dsnResolutionValue = resolution?.value ?? 1
 
-    // Create transformation matrix
-    // DSN uses μm, Circuit JSON uses mm, so scale by 1/1000
-    // Also flip Y-axis as DSN typically has Y increasing downward
-    const DSN_TO_MM_SCALE = 1 / 1000
+    const unitScaleByDsnUnit: Record<string, number> = {
+      um: 1 / 1000,
+      mm: 1,
+      cm: 10,
+      mil: 0.0254,
+      in: 25.4,
+      inch: 25.4,
+    }
+    const DSN_TO_MM_SCALE = unitScaleByDsnUnit[rawUnit] ?? 1 / 1000
 
     // Calculate board center for translation (will be refined in CollectBoardInfoStage)
     const boardCenter = this.calculateBoardCenter()
