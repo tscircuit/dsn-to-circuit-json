@@ -14,6 +14,8 @@ function getPadstackShapeInfo(padstack: SpecificDsnPad["padstack"]): {
   coordinates?: number[]
   width?: number
   height?: number
+  offsetX?: number
+  offsetY?: number
 } {
   const shapes = padstack.shapes || []
   if (shapes.length === 0) {
@@ -44,13 +46,22 @@ function getPadstackShapeInfo(padstack: SpecificDsnPad["padstack"]): {
         type: "rect",
         width: Math.abs(x2 - x1),
         height: Math.abs(y2 - y1),
+        offsetX: (x1 + x2) / 2,
+        offsetY: (y1 + y2) / 2,
       }
     }
 
     // Polygon shape
     if (token === "polygon") {
       const polygon = child as any
-      const coords: number[] = polygon.coordinates ?? polygon._coordinates ?? []
+      const rawCoords: number[] =
+        polygon.coordinates ?? polygon._coordinates ?? []
+      // When a DSN polygon uses a numeric layer name (e.g. `(polygon 1 0.01 x1 y1 ...)`),
+      // dsnts places the leading aperture width in coordinates[0], leaving an odd length.
+      const coords =
+        rawCoords.length % 2 === 1 && !polygon.layer
+          ? rawCoords.slice(1)
+          : rawCoords
       return { type: "polygon", coordinates: coords }
     }
 
@@ -122,12 +133,20 @@ export function getPadShape(pad: SpecificDsnPad): PadShape {
 
       // Create polygon points relative to center, apply rotation
       const points: Flatten.Point[] = []
-      for (let i = 0; i < coords.length; i += 2) {
+      for (let i = 0; i + 1 < coords.length; i += 2) {
         const x = coords[i]!
         const y = coords[i + 1]!
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue
         // Point relative to pad center, then rotated and translated
         const pt = new Point(x, y).rotate(rotationRad, new Point(0, 0))
         points.push(new Point(centerX + pt.x, centerY + pt.y))
+      }
+
+      if (points.length < 3) {
+        return {
+          type: "box",
+          shape: new Box(centerX, centerY, centerX, centerY),
+        }
       }
 
       // Close the polygon if needed
@@ -146,6 +165,12 @@ export function getPadShape(pad: SpecificDsnPad): PadShape {
     case "rect": {
       const halfW = (shapeInfo.width ?? 0) / 2
       const halfH = (shapeInfo.height ?? 0) / 2
+      const rotatedOffset = new Point(
+        shapeInfo.offsetX ?? 0,
+        shapeInfo.offsetY ?? 0,
+      ).rotate(rotationRad, new Point(0, 0))
+      const rectCenterX = centerX + rotatedOffset.x
+      const rectCenterY = centerY + rotatedOffset.y
 
       // For non-rotated or 180-degree rotated rectangles, use Box
       const normalizedRotation = ((totalRotation % 360) + 360) % 360
@@ -153,10 +178,10 @@ export function getPadShape(pad: SpecificDsnPad): PadShape {
         return {
           type: "box",
           shape: new Box(
-            centerX - halfW,
-            centerY - halfH,
-            centerX + halfW,
-            centerY + halfH,
+            rectCenterX - halfW,
+            rectCenterY - halfH,
+            rectCenterX + halfW,
+            rectCenterY + halfH,
           ),
         }
       }
@@ -166,10 +191,10 @@ export function getPadShape(pad: SpecificDsnPad): PadShape {
         return {
           type: "box",
           shape: new Box(
-            centerX - halfH,
-            centerY - halfW,
-            centerX + halfH,
-            centerY + halfW,
+            rectCenterX - halfH,
+            rectCenterY - halfW,
+            rectCenterX + halfH,
+            rectCenterY + halfW,
           ),
         }
       }
@@ -183,7 +208,7 @@ export function getPadShape(pad: SpecificDsnPad): PadShape {
       ]
       const rotatedCorners = corners.map((p) => {
         const rotated = p.rotate(rotationRad, new Point(0, 0))
-        return new Point(centerX + rotated.x, centerY + rotated.y)
+        return new Point(rectCenterX + rotated.x, rectCenterY + rotated.y)
       })
       rotatedCorners.push(rotatedCorners[0]!) // Close the polygon
 

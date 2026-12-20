@@ -154,8 +154,8 @@ export class CollectSesRoutesStage extends SesToCircuitJsonConverterStage {
     let holeDiameter = 0.3 // Default 300μm
 
     // Try to get dimensions from padstack info
-    if (via.padstackId && this.ctx.padstackIdToInfo?.has(via.padstackId)) {
-      const info = this.ctx.padstackIdToInfo.get(via.padstackId)!
+    if (via.padstackId && this.ctx.padstackIdToViaShape?.has(via.padstackId)) {
+      const info = this.ctx.padstackIdToViaShape.get(via.padstackId)!
       if (info.diameter) {
         // Convert from SES units to mm
         outerDiameter = this.convertToMm(info.diameter)

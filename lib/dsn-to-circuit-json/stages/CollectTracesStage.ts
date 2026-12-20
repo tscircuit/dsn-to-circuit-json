@@ -226,43 +226,36 @@ export class CollectTracesStage extends DsnToCircuitJsonConverterStage {
       })
     }
 
-    // Calculate intersection points between consecutive segments
+    // Calculate route points: start of first segment, intersections between
+    // consecutive segments, and end of last segment.
     const points: Array<{ x: number; y: number }> = []
-
-    for (let i = 0; i < segments.length - 1; i++) {
-      const intersection = this.computeSegmentIntersection(
-        segments[i]!,
-        segments[i + 1]!,
-      )
-      if (intersection) {
-        const transformed = applyToPoint(transformMatrix, intersection)
-        points.push({
-          x: Number(transformed.x.toFixed(4)),
-          y: Number(transformed.y.toFixed(4)),
-        })
+    const pushPoint = (raw: { x: number; y: number }) => {
+      const transformed = applyToPoint(transformMatrix, raw)
+      const pt = {
+        x: Number(transformed.x.toFixed(4)),
+        y: Number(transformed.y.toFixed(4)),
+      }
+      const prev = points[points.length - 1]
+      if (!prev || prev.x !== pt.x || prev.y !== pt.y) {
+        points.push(pt)
       }
     }
 
-    // If no intersections found, just use segment endpoints
-    if (points.length === 0 && segments.length > 0) {
-      for (const seg of segments) {
-        const start = applyToPoint(transformMatrix, { x: seg.x1, y: seg.y1 })
-        const end = applyToPoint(transformMatrix, { x: seg.x2, y: seg.y2 })
-        if (
-          points.length === 0 ||
-          points[points.length - 1]!.x !== start.x ||
-          points[points.length - 1]!.y !== start.y
-        ) {
-          points.push({
-            x: Number(start.x.toFixed(4)),
-            y: Number(start.y.toFixed(4)),
-          })
+    if (segments.length > 0) {
+      pushPoint({ x: segments[0]!.x1, y: segments[0]!.y1 })
+
+      for (let i = 0; i < segments.length - 1; i++) {
+        const intersection = this.computeSegmentIntersection(
+          segments[i]!,
+          segments[i + 1]!,
+        )
+        if (intersection) {
+          pushPoint(intersection)
         }
-        points.push({
-          x: Number(end.x.toFixed(4)),
-          y: Number(end.y.toFixed(4)),
-        })
       }
+
+      const lastSeg = segments[segments.length - 1]!
+      pushPoint({ x: lastSeg.x2, y: lastSeg.y2 })
     }
 
     // Build route from points
@@ -340,6 +333,7 @@ export class CollectTracesStage extends DsnToCircuitJsonConverterStage {
     for (const via of vias) {
       for (let i = 0; i < route.length; i++) {
         const point = route[i]!
+        if (point.route_type === "via") continue
         if (
           Math.abs(point.x - via.x) < 0.001 &&
           Math.abs(point.y - via.y) < 0.001
